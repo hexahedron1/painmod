@@ -1,10 +1,10 @@
 ﻿{
-  "id": "testmod",
-  "name": "Test Mod",
+  "id": "hexahedron1.pain",
+  "name": "Pain mod",
   "version": "0.1.0",
   "authors": "Author",
-  "description": "Put a neat description here",
-  "tags": [],
+  "description": "Pain world",
+  "tags": [ "Game Mechanics" ],
   "requirements": [],
   "requirements_names": [],
   "checksum_override_version": false

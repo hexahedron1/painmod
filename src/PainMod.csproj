@@ -45,7 +45,6 @@
 		<ItemGroup>
 			<RemovePlugins Include="../mod/newest/plugins/*.pdb" />
 		</ItemGroup>
-				
 		<Delete Files="@(RemovePlugins)" />
 	</Target>
 
