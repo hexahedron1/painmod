@@ -1,0 +1,149 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+using MoreSlugcats;
+using RWCustom;
+using UnityEngine;
+using Random = UnityEngine.Random;
+
+namespace PainMod;
+
+public class PlayerData {
+    public float pain;
+    public PainOverlay overlay;
+}
+public static class Hooks {
+    public static readonly ConditionalWeakTable<Player, PlayerData> playerData = new();
+    public static bool GetPainData(this Player key, out PlayerData data) {
+        data = key != null ? playerData.GetOrCreateValue(key) : null;
+        return data != null;
+    }
+    public static readonly Dictionary<SlugcatStats.Name, float> PainFac = [];
+    public static float GetPainFac(this Player player) => PainFac.TryGetValue(player.slugcatStats.name, out float res) ? res : 1f;
+    public static void AddPain(this Player plr, float pain) {
+        if (!plr.GetPainData(out var data)) return;
+        data.pain += Math.Min(pain, 2) * (data.pain > 2f ? 1/data.pain : 1) * Mathf.Exp(-Mathf.Pow(2, data.pain/10)) * Custom.LerpMap(plr.Adrenaline, 0, 1, 1, 0.5f);
+    }
+    public static bool Init;
+    public static void Apply() {
+        On.DebugMouse.Update += On_DebugMouse_Update;
+        On.Creature.Violence += On_Creature_Violence;
+        On.RainWorld.OnModsInit += On_RainWorld_OnModsInit;
+        On.Player.Update += On_Player_Update;
+        On.Player.TerrainImpact += On_Player_TerrainImpact;
+        On.Player.Stun += On_Player_Stun;
+    }
+    private static void On_Player_Stun(On.Player.orig_Stun orig, Player self, int st) {
+        orig(self, st);
+        Plugin.Logger.LogDebug($"Pain source: stun ({st / 80f}");
+        self.AddPain(st/80f);
+    }
+    public static void PainlessStun(this Player player, int st) {
+        if (player.room != null) {
+            if (player.Malnourished)
+                st = Mathf.RoundToInt(st * (player.exhausted ? 2f : 1.5f));
+            if (st > Random.Range(5, 12)) {
+                if (player.dangerGrasp == null && (!ModManager.MMF || !MMF.cfgJetfishItemProtection.Value || player.stunDamageType != Creature.DamageType.Blunt))
+                    player.LoseAllGrasps();
+                player.standing = false;
+                player.feetStuckPos = null;
+            }
+            if (st > Random.Range(40, 80) && player.spearOnBack is { spear: not null } && (!ModManager.MMF || !MMF.cfgJetfishItemProtection.Value || player.stunDamageType != Creature.DamageType.Blunt))
+                player.spearOnBack.DropSpear();
+            if ((ModManager.MSC || ModManager.CoopAvailable) && st > Random.Range(40, 80) && player.slugOnBack is { slugcat: not null } && player.stunDamageType != Creature.DamageType.Blunt)
+                player.slugOnBack.DropSlug();
+            if (st > player.stun && st > 10) {
+                player.room.PlaySound(SoundID.UI_Slugcat_Stunned_Init, player.mainBodyChunk);
+                player.lastStun = st;
+            }
+        }
+        if (ModManager.MSC && player.Wounded)
+            player.aerobicLevel = 1f;
+        player.stun = Mathf.Max(player.stun, st);
+    }
+    private static void On_Player_TerrainImpact(On.Player.orig_TerrainImpact orig, Player self, int chunk, IntVector2 direction, float speed, bool firstContact) {
+        orig(self, chunk, direction, speed, firstContact);
+        if (!self.GetPainData(out var data) || !firstContact) return;
+        if (data.pain > 0.1f) self.AddPain(data.pain*speed/100);
+        if (speed <= (self.isGourmand ? 25f : 20f) || self.immuneToFallDamage > 0 && (!ModManager.MSC || self.tongue is { Attached: true })) return;
+        var p = Custom.LerpMap(speed, self.isGourmand ? 25f : 20f, self.isGourmand ? 80f : 60f, 0.1f, 1.4f, 2.5f);
+        self.AddPain(p);
+        Plugin.Logger.LogDebug($"Pain source: terrain impact ({p})");
+    }
+    private static void On_Player_Update(On.Player.orig_Update orig, Player self, bool eu) {
+        orig(self, eu);
+        if (!self.GetPainData(out var data)) return;
+        if (data.pain > 0) {
+            if (data.overlay != null && data.overlay.room != self.room) {
+                data.overlay.Destroy();
+                data.overlay = null;
+            }
+            if (data.overlay == null) {
+                data.overlay = new PainOverlay(self);
+                self.room.AddObject(data.overlay);
+            }
+            data.overlay.pain = self.dead ? 0f : data.pain;
+        }
+        if (data.overlay != null && data.pain <= 0 && Mathf.Approximately(data.overlay.fade, 0f)) {
+            data.overlay.Destroy();
+            data.overlay = null;
+        }
+        self.exhausted = self.exhausted || data.pain > 0.5f;
+        //self.deaf = (int)Mathf.Max(self.deaf, data.pain > 1f ? Mathf.Lerp(0f, 120f, Mathf.Clamp(Custom.LerpMap(data.pain, 1f, 2f, 0, 120), 0, 1)) : 0f); 
+        if (data.pain > 0) data.pain -= 0.00025f*(Mathf.Pow(data.pain, 2f) + 1);
+    }
+    private static void On_RainWorld_OnModsInit(On.RainWorld.orig_OnModsInit orig, RainWorld self) {
+        orig(self);
+        if (Init) return;
+        Init = true;
+        try {
+            string file = AssetManager.ResolveFilePath("PainMultipliers.txt");
+            if (!File.Exists(file)) return;
+            Plugin.Logger.LogInfo("Parsing pain multipliers");
+            foreach (string line in File.ReadAllLines(file)) {
+                string[] split = Regex.Split(line, ":");
+                if (!ExtEnumBase.TryParse(typeof(SlugcatStats.Name), split[0], false, out var name)) {
+                    Plugin.Logger.LogWarning($"Unknown SlugcatStats.Name: {split[0]}");
+                    continue;
+                }
+                if (!float.TryParse(split[1], out float fac)) {
+                    Plugin.Logger.LogWarning($"Unable to parse as float: {split[1]}");
+                    continue;
+                }
+                PainFac.Add((SlugcatStats.Name)name, fac);
+                Plugin.Logger.LogInfo($"{name}: {fac}");
+            }
+        } catch (Exception e) {
+            Plugin.Logger.LogError("FAILED");
+            Plugin.Logger.LogError(e);
+        }
+    }
+    private static void On_Creature_Violence(On.Creature.orig_Violence orig, Creature self, BodyChunk source, Vector2? directionAndMomentum, BodyChunk hitChunk, PhysicalObject.Appendage.Pos hitAppendage, Creature.DamageType type, float damage, float stunBonus) {
+        orig(self, source, directionAndMomentum, hitChunk, hitAppendage, type, damage, stunBonus);
+        if (self is not Player plr) return;
+        float p = (damage + stunBonus / 40f)*plr.GetPainFac();
+        Plugin.Logger.LogDebug($"Pain source: violence ({p})");
+        plr.AddPain(p);
+    }
+    private static void On_DebugMouse_Update(On.DebugMouse.orig_Update orig, DebugMouse self, bool eu) {
+        orig(self, eu);
+        if (!self.room.readyForAI || !self.room.BeingViewed) return;
+        string text = self.label.text;
+        text += "\n== Pain data ==";
+        int i = 0;
+        foreach (var player in self.room.PlayersInRoom) {
+            if (!player.GetPainData(out var data)) continue;
+            text += $"\n  Player {i++}\n    pain: {data.pain}";
+            if (data.overlay != null) text += $"\n    spike: {data.overlay.spike}\n      counter: {data.overlay.spikeCounter}";
+        }
+        self.label.text = text;
+        self.label2.text = text;
+    }
+    public static void Unapply() {
+        On.DebugMouse.Update -= On_DebugMouse_Update;
+        On.Creature.Violence -= On_Creature_Violence;
+        On.RainWorld.OnModsInit -= On_RainWorld_OnModsInit;
+    }
+}
