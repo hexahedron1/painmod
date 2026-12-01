@@ -25,34 +25,43 @@ public class PainOverlay(Player p) : CosmeticSprite {
     base.Update(eu);
     if (room == null)
       return;
-    player.aerobicLevel = Mathf.Max(player.aerobicLevel, Mathf.Pow(pain, 1.5f));
-    if (pain > 0.7) player.Blink(6);
+    if (Options.Overlay.Value) player.aerobicLevel = Mathf.Max(player.aerobicLevel, Mathf.Pow(pain, 1.5f));
+    if (Options.Overlay.Value && pain > 0.7) player.Blink(6);
     lastFade = fade;
     counter++;
-    spikeInt++;
-    if (!spike && pain > 1 && spikeInt > 30 && Random.value < pain / 20f) spike = true;
-    if (spike) spikeCounter++;
-    if (spikeCounter >= 40) {
-      spike = false;
-      spikeCounter = 0;
-      player.PainlessStun((int)((pain-0.2f)*40*Random.value));
-      spikeInt = 0;
+    if (Options.PainStun.Value) {
+      spikeInt++;
+      if (!spike && pain >= Options.PainStunThreshold.Value && spikeInt > 30 && Random.value < pain / 20f) spike = true;
+      if (spike) spikeCounter++;
+      if (spikeCounter >= 40) {
+        spike = false;
+        spikeCounter = 0;
+        player.PainlessStun((int)((pain - 0.2f) * 40 * Random.value));
+        if (Options.PainDeath.Value && pain >= Options.PainDeathThreshold.Value) {
+          player.Die();
+        }
+        spikeInt = 0;
+      }
+      targetRot = spikeCounter*2;
     }
     float p = pain + spikeCounter/20f;
-    targetRot = spikeCounter*2;
     targetFade = (1f - (Mathf.Sin(counter / 40f * Mathf.PI) + 1)/16)*p/(p+1);
     fade = Mathf.Lerp(fade, targetFade, 0.2f);
     rot = Mathf.Lerp(rot, targetRot, 0.2f);
     pos = (player.firstChunk.pos * 2f + player.bodyChunks[1].pos) / 3f;
-    if (soundLoop == null) {
-      soundLoop = new DisembodiedDynamicSoundLoop(this) {
-        sound = SoundID.Reds_Illness_LOOP,
-        VolumeGroup = 1
-      };
+    if (Options.Overlay.Value) {
+      if (soundLoop == null) {
+        soundLoop = new DisembodiedDynamicSoundLoop(this) {
+          sound = SoundID.Reds_Illness_LOOP,
+          VolumeGroup = 1
+        };
+      } else {
+        soundLoop.Update();
+        soundLoop.Volume = Custom.LerpAndTick(soundLoop.Volume, Mathf.Pow((float)(fade / 2.0), 0.5f), 0.06f, 0.14f);
+      }
     } else {
-      if (soundLoop == null) return;
-      soundLoop.Update();
-      soundLoop.Volume = Custom.LerpAndTick(soundLoop.Volume, Mathf.Pow((float) (fade / 2.0), 0.5f), 0.06f, 0.14f);
+      soundLoop?.emitter.Destroy();
+      soundLoop = null;
     }
     /*
     if (fit > 0.0) {
@@ -116,7 +125,7 @@ public class PainOverlay(Player p) : CosmeticSprite {
   public override void DrawSprites(RoomCamera.SpriteLeaser sLeaser, RoomCamera rCam, float timeStacker, Vector2 camPos) {
     base.DrawSprites(sLeaser, rCam, timeStacker, camPos);
     float num = Mathf.Lerp(lastFade, fade, timeStacker);
-    if (num == 0.0) {
+    if (num == 0.0 || !Options.Overlay.Value) {
       sLeaser.sprites[0].isVisible = false;
     } else {
       sLeaser.sprites[0].isVisible = true;

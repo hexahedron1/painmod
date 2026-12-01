@@ -24,7 +24,7 @@ public static class Hooks {
     public static float GetPainFac(this Player player) => PainFac.TryGetValue(player.slugcatStats.name, out float res) ? res : 1f;
     public static void AddPain(this Player plr, float pain) {
         if (!plr.GetPainData(out var data)) return;
-        data.pain += Math.Min(pain, 2) * (data.pain > 2f ? 1/data.pain : 1) * Mathf.Exp(-Mathf.Pow(2, data.pain/10)) * Custom.LerpMap(plr.Adrenaline, 0, 1, 1, 0.5f);
+        data.pain += Math.Min(pain, 2) * (data.pain > 2f ? 1/data.pain : 1) * Mathf.Exp(-Mathf.Pow(2, data.pain/10)) * Custom.LerpMap(plr.Adrenaline, 0, 1, 1, 0.5f) * Options.PainFac.Value;
     }
     public static bool Init;
     public static void Apply() {
@@ -37,6 +37,7 @@ public static class Hooks {
     }
     private static void On_Player_Stun(On.Player.orig_Stun orig, Player self, int st) {
         orig(self, st);
+        if (!Options.StunSource.Value) return;
         Plugin.Logger.LogDebug($"Pain source: stun ({st / 80f}");
         self.AddPain(st/80f);
     }
@@ -67,8 +68,9 @@ public static class Hooks {
         orig(self, chunk, direction, speed, firstContact);
         if (!self.GetPainData(out var data) || !firstContact) return;
         if (data.pain > 0.1f) self.AddPain(data.pain*speed/100);
-        if (speed <= (self.isGourmand ? 25f : 20f) || self.immuneToFallDamage > 0 && (!ModManager.MSC || self.tongue is { Attached: true })) return;
-        var p = Custom.LerpMap(speed, self.isGourmand ? 25f : 20f, self.isGourmand ? 80f : 60f, 0.1f, 1.4f, 2.5f);
+        if (!Options.ImpactSource.Value) return;
+        if (speed <= (self.isGourmand ? 40f : 35f) || self.immuneToFallDamage > 0 && (!ModManager.MSC || self.tongue is { Attached: true })) return;
+        var p = Custom.LerpMap(speed, self.isGourmand ? 40f : 35f, self.isGourmand ? 80f : 60f, 0.1f, 1.4f, 2.5f);
         self.AddPain(p);
         Plugin.Logger.LogDebug($"Pain source: terrain impact ({p})");
     }
@@ -99,6 +101,7 @@ public static class Hooks {
         if (Init) return;
         Init = true;
         try {
+            MachineConnector.SetRegisteredOI("hexahedron1.pain", new Options());
             string file = AssetManager.ResolveFilePath("PainMultipliers.txt");
             if (!File.Exists(file)) return;
             Plugin.Logger.LogInfo("Parsing pain multipliers");
@@ -122,7 +125,7 @@ public static class Hooks {
     }
     private static void On_Creature_Violence(On.Creature.orig_Violence orig, Creature self, BodyChunk source, Vector2? directionAndMomentum, BodyChunk hitChunk, PhysicalObject.Appendage.Pos hitAppendage, Creature.DamageType type, float damage, float stunBonus) {
         orig(self, source, directionAndMomentum, hitChunk, hitAppendage, type, damage, stunBonus);
-        if (self is not Player plr) return;
+        if (self is not Player plr || !Options.ViolenceSource.Value) return;
         float p = (damage + stunBonus / 40f)*plr.GetPainFac();
         Plugin.Logger.LogDebug($"Pain source: violence ({p})");
         plr.AddPain(p);

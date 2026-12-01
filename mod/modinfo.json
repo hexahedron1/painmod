@@ -1,10 +1,13 @@
-﻿{
+{
   "id": "hexahedron1.pain",
   "name": "Pain mod",
-  "version": "0.1.21",
-  "authors": "Author",
+  "version": "1.0.0",
+  "authors": "hexahedron1",
   "description": "Pain world",
-  "tags": [ "Game Mechanics" ],
+  "tags": [
+    "Game Mechanics",
+    "Base"
+  ],
   "requirements": [],
   "requirements_names": [],
   "checksum_override_version": false
