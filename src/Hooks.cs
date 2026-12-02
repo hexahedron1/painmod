@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using MonoMod.Cil;
 using MoreSlugcats;
 using RWCustom;
 using UnityEngine;
@@ -17,7 +18,11 @@ public class PlayerData {
 public static class Hooks {
     public static readonly ConditionalWeakTable<Player, PlayerData> playerData = new();
     public static bool GetPainData(this Player key, out PlayerData data) {
-        data = key != null ? playerData.GetOrCreateValue(key) : null;
+        if (key.isSlugpup) {
+            data = null;
+            return false;
+        }
+        data = playerData.GetOrCreateValue(key);
         return data != null;
     }
     public static readonly Dictionary<SlugcatStats.Name, float> PainFac = [];
@@ -34,10 +39,37 @@ public static class Hooks {
         On.Player.Update += On_Player_Update;
         On.Player.TerrainImpact += On_Player_TerrainImpact;
         On.Player.Stun += On_Player_Stun;
+        On.Player.Grabbed += On_Player_Grabbed;
+        On.Watcher.FlameJet.UpdateDamage += On_FlameJet_UpdateDamage;
+    }
+    private static void On_FlameJet_UpdateDamage(On.Watcher.FlameJet.orig_UpdateDamage orig, Watcher.FlameJet self) {
+        orig(self);
+        foreach (var objs in self.room.physicalObjects) {
+            foreach (var obj in objs) {
+                if (obj is not Player player) continue;
+                Vector2 vector2 = player.mainBodyChunk.pos - self.pos;
+                for (int i = 0; i < self.jetPos.Length - 1; i++) {
+                    float t = (Time.frameCount % 10) * 0.1f;
+                    Vector2 b = Vector2.Lerp(self.jetPos[i], self.jetPos[i + 1], t);
+                    float num1 = Mathf.Lerp(self.jetScale[i], self.jetScale[i + 1], t);
+                    float num3 = Vector2.Distance(vector2, b);
+                    if (num3 >= num1*1.5) continue;
+                    player.AddPain(0.00125f * self.temperature);
+                }
+            }
+        }
+    }
+    private static void On_Player_Grabbed(On.Player.orig_Grabbed orig, Player self, Creature.Grasp grasp) {
+        orig(self, grasp);
+        if (grasp.grabber is not Lizard lizard) return;
+        if (!Options.sourceConfig["Lizard bites"].Value) return;
+        float p = Mathf.Sqrt(lizard.lizardParams.biteDamageChance);
+        Plugin.Logger.LogDebug($"Pain source: lizard ({p}");
+        self.AddPain(p);
     }
     private static void On_Player_Stun(On.Player.orig_Stun orig, Player self, int st) {
         orig(self, st);
-        if (!Options.StunSource.Value) return;
+        if (!Options.sourceConfig["Stun"].Value) return;
         Plugin.Logger.LogDebug($"Pain source: stun ({st / 80f}");
         self.AddPain(st/80f);
     }
@@ -68,7 +100,7 @@ public static class Hooks {
         orig(self, chunk, direction, speed, firstContact);
         if (!self.GetPainData(out var data) || !firstContact) return;
         if (data.pain > 0.1f) self.AddPain(data.pain*speed/100);
-        if (!Options.ImpactSource.Value) return;
+        if (!Options.sourceConfig["Impacts"].Value) return;
         if (speed <= (self.isGourmand ? 40f : 35f) || self.immuneToFallDamage > 0 && (!ModManager.MSC || self.tongue is { Attached: true })) return;
         var p = Custom.LerpMap(speed, self.isGourmand ? 40f : 35f, self.isGourmand ? 80f : 60f, 0.1f, 1.4f, 2.5f);
         self.AddPain(p);
@@ -125,7 +157,7 @@ public static class Hooks {
     }
     private static void On_Creature_Violence(On.Creature.orig_Violence orig, Creature self, BodyChunk source, Vector2? directionAndMomentum, BodyChunk hitChunk, PhysicalObject.Appendage.Pos hitAppendage, Creature.DamageType type, float damage, float stunBonus) {
         orig(self, source, directionAndMomentum, hitChunk, hitAppendage, type, damage, stunBonus);
-        if (self is not Player plr || !Options.ViolenceSource.Value) return;
+        if (self is not Player plr || !Options.sourceConfig["General violence"].Value) return;
         float p = (damage + stunBonus / 40f)*plr.GetPainFac();
         Plugin.Logger.LogDebug($"Pain source: violence ({p})");
         plr.AddPain(p);
