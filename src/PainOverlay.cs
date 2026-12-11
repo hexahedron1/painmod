@@ -29,9 +29,10 @@ public class PainOverlay(Player p) : CosmeticSprite {
     if (Options.Overlay.Value && pain > 0.7) player.Blink(6);
     lastFade = fade;
     counter++;
+    float pkill = 1 - player.Adrenaline;
     if (Options.PainStun.Value) {
       spikeInt++;
-      if (!spike && pain >= Options.PainStunThreshold.Value && spikeInt > 30 && Random.value < pain / 20f) spike = true;
+      if (!spike && pain >= Options.PainStunThreshold.Value/pkill && spikeInt > 30 && Random.value < pain / 20f) spike = true;
       if (spike) spikeCounter++;
       if (spikeCounter >= 40) {
         spike = false;
@@ -44,7 +45,7 @@ public class PainOverlay(Player p) : CosmeticSprite {
       }
       targetRot = spikeCounter*2;
     }
-    float p = pain + spikeCounter/20f;
+    float p = (pain + spikeCounter/20f)*pkill;
     targetFade = (1f - (Mathf.Sin(counter / 40f * Mathf.PI) + 1)/16)*p/(p+1);
     fade = Mathf.Lerp(fade, targetFade, 0.2f);
     rot = Mathf.Lerp(rot, targetRot, 0.2f);

@@ -8,7 +8,7 @@ using System.Security.Permissions;
 
 namespace PainMod;
 
-[BepInPlugin("hexahedron1.pain", "Pain mod", "1.1.0")]
+[BepInPlugin("hexahedron1.pain", "Pain mod", "1.2.2")]
 sealed class Plugin : BaseUnityPlugin {
     public new static ManualLogSource Logger;
     public void OnEnable() {
